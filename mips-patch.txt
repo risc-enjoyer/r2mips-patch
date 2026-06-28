@@ -1,0 +1,50 @@
+--- ./radare2/libr/bin/format/elf/elf.c	2026-06-28 02:12:35.026714399 +0100
++++ ./patched/libr/bin/format/elf/elf.c	2026-06-28 02:11:54.366766436 +0100
+@@ -1629,6 +1629,7 @@
+ 	}
+ 	relro_insdb (eo);
+ 
++	eo->plt_addr = R_BIN_ELF_ADDR_MAX;
+ 	eo->imports_by_ord_size = 0;
+ 	eo->imports_by_ord = NULL;
+ 	eo->symbols_by_ord_size = 0;
+@@ -1756,17 +1757,16 @@
+ }
+ 
+ static ut64 get_import_addr_mips(ELFOBJ *bin, RBinElfReloc *rel) {
+-	ut64 jmprel_addr = bin->dyn_info.dt_jmprel;
+ 	ut64 got_addr = bin->dyn_info.dt_mips_pltgot;
+-	if (jmprel_addr != R_BIN_ELF_ADDR_MAX && got_addr != R_BIN_ELF_ADDR_MAX) {
++	if (bin->plt_addr != R_BIN_ELF_ADDR_MAX && got_addr != R_BIN_ELF_ADDR_MAX) {
+ 		ut64 pos = COMPUTE_PLTGOT_POSITION (rel, got_addr, 0x2);
+ 		ut8 buf[128]; /// XXX why arbitrary 128
+-		ut64 plt_addr = jmprel_addr + bin->dyn_info.dt_pltrelsz;
++		ut64 plt_addr = bin->plt_addr;
+ 		ut64 p_plt_addr = Elf_(v2p) (bin, plt_addr);
+ 		int res = r_buf_read_at (bin->b, p_plt_addr, buf, sizeof (buf));
+ 		if (res == sizeof (buf)) {
+ 			const ut8 *base = r_mem_mem_aligned (buf, sizeof (buf), (const ut8 *)"\x3c\x0f\x00", 3, 4);
+-			plt_addr += base? (int)(size_t) (base - buf):  MIPS_PLT_OFFSET + 8; // HARDCODED HACK
++			plt_addr += base? (int)(size_t) (base - buf):  MIPS_PLT_OFFSET; // HARDCODED HACK
+ 			plt_addr += pos * 16;
+ 			return plt_addr;
+ 		}
+@@ -4420,6 +4420,7 @@
+ 			unknown_count++;
+ 		}
+ 		section->name[ELF_STRING_LENGTH - 1] = '\0';
++		if(!strcmp(section->name, ".plt")) eo->plt_addr = section->rva;
+ 	}
+ 
+ 	return &eo->g_sections;
+--- ./radare2/libr/bin/format/elf/elf.h	2026-06-28 02:12:35.026714399 +0100
++++ ./patched/libr/bin/format/elf/elf.h	2026-06-28 02:07:16.463168535 +0100
+@@ -151,6 +151,8 @@
+ 	char *dynstr;
+ 	ut32 dynstr_size;
+ 
++	ut64 plt_addr;
++
+ 	RBinImport **imports_by_ord;
+ 	size_t imports_by_ord_size;
+ 	RBinSymbol **symbols_by_ord;
